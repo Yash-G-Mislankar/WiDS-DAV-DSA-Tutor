@@ -10,6 +10,7 @@ import time
 from tutor import config
 
 _client = None
+LOG: list[dict] = []
 
 
 def get_client():
@@ -23,7 +24,12 @@ def get_client():
                 "LLM_API_KEY is not set. Copy .env.example to .env and fill it in "
                 "(see setup/setup_guide.md)."
             )
-        _client = OpenAI(base_url=config.LLM_BASE_URL, api_key=config.LLM_API_KEY or "ollama")
+        _client = OpenAI(
+            base_url=config.LLM_BASE_URL,
+            api_key=config.LLM_API_KEY or "ollama",
+            max_retries=0,
+            timeout=30.0,
+        )
     return _client
 
 
@@ -33,16 +39,57 @@ def chat(messages: list[dict], model: str | None = None, temperature: float = 0.
 
     messages: e.g. [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]
     """
-    # TODO (Task 0, Level 1)
-    # 1. client = get_client()
-    # 2. call client.chat.completions.create(model=..., messages=..., temperature=..., max_tokens=...)
-    # 3. return the text of the reply: response.choices[0].message.content (use "" if it is None)
-    # Bonus: free tiers sometimes refuse with a "rate limit" error. Wrap the call in a loop that
-    #        retries `retries` times, waiting a few seconds (time.sleep) between attempts.
     model = model or config.LLM_MODEL
     if not model:
         raise RuntimeError("LLM_MODEL is not set in your .env")
-    raise NotImplementedError("Task 0: implement chat()")
+
+    client = get_client()
+
+    for attempt in range(retries):
+        try:
+            start = time.perf_counter()
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            elapsed = time.perf_counter() - start
+
+            usage = getattr(response, "usage", None)
+            LOG.append({
+                "model": model,
+                "latency_s": elapsed,
+                "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,
+                "completion_tokens": getattr(usage, "completion_tokens", 0) or 0,
+            })
+
+            return response.choices[0].message.content or ""
+        except Exception as e:
+            if attempt == retries - 1:
+                raise
+            wait = 5 * (2 ** attempt)  # 5s, 10s, 20s, ...
+            print(f"API error ({type(e).__name__}: {e}). Retrying in {wait}s...", flush=True)
+            time.sleep(wait)
+
+
+def summary() -> None:
+    """Print call count, average latency, and token totals from LOG."""
+    if not LOG:
+        print("No LLM calls logged yet.")
+        return
+
+    n = len(LOG)
+    avg_latency = sum(entry["latency_s"] for entry in LOG) / n
+    total_prompt = sum(entry["prompt_tokens"] for entry in LOG)
+    total_completion = sum(entry["completion_tokens"] for entry in LOG)
+    total_tokens = total_prompt + total_completion
+
+    print(
+        f"Calls: {n} | Avg latency: {avg_latency:.2f}s | "
+        f"Total tokens: {total_tokens} (prompt: {total_prompt}, completion: {total_completion}) | "
+        f"Avg tokens/call: {total_tokens / n:.1f}"
+    )
 
 
 def ask(question: str, system: str = "You are a helpful tutor for data structures and algorithms.") -> str:

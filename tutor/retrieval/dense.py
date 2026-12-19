@@ -19,7 +19,10 @@ def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
     """cos(angle between a and b) = (a . b) / (|a| * |b|).  1 = same direction, 0 = unrelated.
     Return 0.0 if either vector is all zeros."""
     # TODO (Task 3, Level 1)   Hint: np.dot and np.linalg.norm
-    raise NotImplementedError("Task 3 Level 1: cosine_similarity")
+    if np.linalg.norm(a) == 0  or np.linalg.norm(b) ==0 :
+        return 0.0
+    else:
+        return np.dot(a,b)/(np.linalg.norm(a)*np.linalg.norm(b))
 
 
 def normalize_rows(matrix: np.ndarray) -> np.ndarray:
@@ -28,7 +31,12 @@ def normalize_rows(matrix: np.ndarray) -> np.ndarray:
     # TODO (Task 3, Level 1)
     # Hint: np.linalg.norm(matrix, axis=1, keepdims=True) gives each row's length.
     #       Replace zero lengths by 1 before dividing (so you don't divide by zero).
-    raise NotImplementedError("Task 3 Level 1: normalize_rows")
+    length = np.linalg.norm(matrix, axis=1, keepdims=True)
+    length = [1 if x == 0 else x for x in length]
+    rows, columns = matrix.shape
+    for r in range(rows):
+        matrix[r] = matrix[r]/length[r]
+    return matrix
 
 
 # ----------------------------------------------------------------------------
@@ -71,7 +79,22 @@ class DenseRetriever:
         # TODO (Task 3, Level 3): caching. Embedding 1000+ chunks takes a while on a laptop.
         # path = self._cache_path(); if it is not None and exists -> return np.load(path)
         # otherwise compute, then save with np.save(path, matrix) (create the folder first).
-        raise NotImplementedError("Task 3 Level 2: DenseRetriever.build")
+        path = self._cache_path()
+        if path is not None and path.exists():
+            return np.load(path)
+        
+        texts = [c.index_text() for c in self.chunks]
+        matrix = self.encoder.encode(texts, show_progress=True)
+        length = np.linalg.norm(matrix, axis=1, keepdims=True)
+        length = [1 if x == 0 else x for x in length]
+        rows, columns = matrix.shape
+        for r in range(rows):
+            matrix[r] = matrix[r]/length[r]
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(path, matrix)
+        return matrix
+        
 
     def _cache_path(self) -> Path | None:
         """A cache file name that changes whenever the model or the chunks change."""
@@ -91,7 +114,14 @@ class DenseRetriever:
         # 2. similarities = self.matrix @ q   (one number per chunk; works because rows are normalized)
         # 3. take the k highest (np.argsort(-sims)[:k] is fine; np.argpartition is faster)
         # 4. return [(self.chunks[i], float(sims[i])), ...] best first
-        raise NotImplementedError("Task 3 Level 2: DenseRetriever.search")
+        embeddings = self.encoder.encode([self.query_prefix + query])[0]
+        norm = np.linalg.norm(embeddings)
+        if norm > 0:
+            embeddings = embeddings / norm
+
+        sims = self.matrix @ embeddings
+        best_idx = np.argsort(-sims)[:k]
+        return [(self.chunks[i], float(sims[i])) for i in best_idx]
 
 
 # ----------------------------------------------------------------------------
@@ -104,10 +134,16 @@ def reciprocal_rank_fusion(rankings: list[list[str]], k: int = 60) -> list[tuple
     An id's final score is the sum over all lists. Return (id, score) sorted best first
     (ties: the id that appeared first in the earliest list wins).
     """
-    # TODO (Task 3, Level 3)
-    # scores = {}; for each ranking, for rank, cid in enumerate(ranking, start=1): add 1/(k + rank)
-    # Remember where each id was first seen so you can break ties as described.
-    raise NotImplementedError("Task 3 Level 3: reciprocal_rank_fusion")
+    scores = {}
+    first_seen = {}
+    for ranking in rankings:
+        for rank, cid in enumerate(ranking, start=1):
+            if cid not in first_seen:
+                first_seen[cid] = len(first_seen)
+                scores[cid] = 0.0
+            scores[cid] += 1 / (k + rank)
+
+    return sorted(scores.items(), key=lambda item: (-item[1], first_seen[item[0]]))
 
 
 class HybridRetriever:

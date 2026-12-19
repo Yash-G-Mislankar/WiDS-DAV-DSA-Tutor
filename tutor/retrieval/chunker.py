@@ -71,7 +71,16 @@ def chunk_fixed_size(text: str, size: int = 1000, overlap: int = 100) -> list[st
     # TODO (Task 1, Level 1)
     # Hint: step = size - overlap. Loop `start` over range(0, len(text), step) and take
     #       text[start:start + size]. Stop once a piece reaches the end of the text.
-    raise NotImplementedError("Task 1 Level 1: chunk_fixed_size")
+    chunks = []
+    step = size - overlap
+    for start in range(0,len(text), step ):
+        if start+size < len(text):
+            chunks.append(text[start:start+size])
+        else:
+            chunks.append(text[start:len(text)])
+            break
+    return chunks    
+
 
 
 # ----------------------------------------------------------------------------
@@ -104,8 +113,59 @@ def split_into_sections(markdown: str) -> list[tuple[str, str]]:
     #             (append a marker like ("__noise__", []) for noise so its lines go nowhere useful)
     #       - otherwise append the line to the LAST section's list of lines
     #   finally join each section's lines with "\n", strip, and keep non-noise, non-empty ones.
-    raise NotImplementedError("Task 1 Level 2: split_into_sections")
+    sections: list[tuple[str, list[str]]] = [("Introduction", [])]
+    current_h2 = ""
+    in_code = False
+    skipping = False  # True while inside a noise '##' section
 
+    for line in markdown.splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            sections[-1][1].append(line)
+            continue
+
+        if in_code:
+            sections[-1][1].append(line)
+            continue
+
+        # Skip the article title line ('# Title')
+        if line.startswith("# "):
+            continue
+
+        # Level-2 heading ('## Heading')
+        if line.startswith("## "):
+            heading = line[3:].strip()
+            current_h2 = heading
+            if is_noise_heading(heading):
+                skipping = True
+                sections.append(("__noise__", []))
+            else:
+                skipping = False
+                sections.append((heading, []))
+            continue
+
+        # Level-3 heading ('### Subheading')
+        if line.startswith("### "):
+            heading = line[4:].strip()
+            if skipping or is_noise_heading(heading):
+                sections.append(("__noise__", []))
+            else:
+                path = f"{current_h2} > {heading}" if current_h2 else heading
+                sections.append((path, []))
+            continue
+
+        # Regular body line (including '####' sub-subheadings)
+        sections[-1][1].append(line)
+
+    result: list[tuple[str, str]] = []
+    for path, lines in sections:
+        if path == "__noise__":
+            continue
+        body = "\n".join(lines).strip()
+        if body:
+            result.append((path, body))
+
+    return result
 
 # ----------------------------------------------------------------------------
 # Level 3
@@ -124,7 +184,15 @@ def merge_small_sections(sections: list[tuple[str, str]], min_chars: int = 300) 
     # Build a new list `merged` of [path, body] pairs (lists, so you can edit them).
     # For each (path, body): glue it onto merged[-1] if body is small OR merged[-1] is small,
     # otherwise start a new entry. Return a list of tuples.
-    raise NotImplementedError("Task 1 Level 3: merge_small_sections")
+    merged: list[list[str]] = []
+    for path, body in sections:
+        if merged and (len(body) < min_chars or len(merged[-1][1]) < min_chars):
+            merged[-1][0] += " + " + path
+            merged[-1][1] += "\n\n" + body
+        else:
+            merged.append([path, body])
+    return [(path, body) for path, body in merged]
+
 
 
 def _blocks(body: str) -> list[str]:
@@ -151,7 +219,20 @@ def split_large_section(body: str, max_chars: int = 2500) -> list[str]:
     # Use the helper _blocks(body): it gives you paragraphs, with code blocks kept whole.
     # Add blocks to a `current` part until adding the next one would go over max_chars,
     # then start a new part.
-    raise NotImplementedError("Task 1 Level 3: split_large_section")
+    blocks = _blocks(body)
+    current = ""
+    parts = []
+    for block in blocks:
+        if not current:
+            current = block
+        elif len(current) + 2 + len(block) > max_chars:
+            parts.append(current)
+            current = block
+        else:
+            current = current + "\n\n" + block
+    if current:
+        parts.append(current)
+    return parts
 
 
 # ----------------------------------------------------------------------------
