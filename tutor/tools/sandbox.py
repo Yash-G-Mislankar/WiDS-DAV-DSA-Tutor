@@ -129,7 +129,10 @@ def _limit_resources(memory_mb: int | None, output_mb: int, cpu_seconds: int):
     os.setsid()  # its own process group, so we can stop it AND anything it started
     if memory_mb is not None:
         mem = memory_mb * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (mem, mem))         # total memory
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (mem, mem))     # total memory
+        except (ValueError, OSError):
+            pass  # macOS rejects RLIMIT_AS       # total memory
     out = output_mb * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_FSIZE, (out, out))          # biggest file = the output
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))  # backup timer
@@ -187,7 +190,31 @@ def check_syntax(code: str, language: str = "python") -> list[SyntaxIssue]:
         "error: ". Ignore "warning:" and "note:" lines.
     """
     # TODO (Task 1)
-    raise NotImplementedError("Task 1: check_syntax")
+    if language == "python":
+        try:
+            compile(code, "main.py", "exec")
+            return []
+        except SyntaxError as e:
+            return [SyntaxIssue(e.lineno or 0, e.msg)]
+
+    # C++
+    proc = subprocess.run(
+        ["g++", "-std=c++17", "-fsyntax-only", "-x", "c++", "-"],
+        input=code,
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode == 0:
+        return []
+
+    issues: list[SyntaxIssue] = []
+    for line in proc.stderr.splitlines():
+        m = re.match(r"^<stdin>:(\d+):(?:\d+:)?\s*(?:fatal )?error:\s*(.+)$", line)
+        if m:
+            issues.append(SyntaxIssue(int(m.group(1)), m.group(2).strip()))
+    return issues
+    
+        
 
 
 # ----------------------------------------------------------------------------
@@ -208,8 +235,21 @@ def classify(returncode: int | None, stderr: str, timed_out: bool) -> str:
     On Linux and macOS, a program killed by signal S gets returncode -S.
     Use hasattr(signal, "SIGXFSZ") before using a signal name: Windows doesn't have them.
     """
-    # TODO (Task 1)
-    raise NotImplementedError("Task 1: classify")
+    if timed_out:
+        return "TLE"
+    if returncode == 0:
+        return "OK"
+    if "MemoryError" in stderr:
+        return "MLE"
+    sig_xfsz = getattr(signal, "SIGXFSZ", None)
+    if "File too large" in stderr or (sig_xfsz is not None and returncode == -sig_xfsz):
+        return "OLE"
+    sig_xcpu = getattr(signal, "SIGXCPU", None)
+    if sig_xcpu is not None and returncode == -sig_xcpu:
+        return "TLE"
+    if returncode == -signal.SIGKILL:
+        return "MLE"
+    return "RE"
 
 
 # ----------------------------------------------------------------------------
@@ -236,7 +276,38 @@ def run_code(code: str, language: str = "python", input_text: str = "", time_lim
       4. Return RunResult(classify(rc, err, timed_out), out, err[-4000:], rc, seconds)
     """
     # TODO (Task 1)
-    raise NotImplementedError("Task 1: run_code")
+    with tempfile.TemporaryDirectory() as folder:
+        if language == "python":
+            issues = check_syntax(code, "python")
+            if issues:
+                err_text = "\n".join(f"line {i.line}: {i.message}" for i in issues)
+                return RunResult("CE", "", err_text, None, 0.0)
+
+            main_path = os.path.join(folder, "main.py")
+            guard_path = os.path.join(folder, "guard.py")
+            with open(main_path, "w", encoding="utf-8") as f:
+                f.write(code)
+            with open(guard_path, "w", encoding="utf-8") as f:
+                f.write(GUARD)
+
+            cmd = [sys.executable, "-I", guard_path, main_path]
+            mem_limit = memory_mb
+        else:
+            exe, messages = compile_cpp(code, folder)
+            if exe is None:
+                return RunResult("CE", "", messages, None, 0.0)
+            cmd = [exe]
+            mem_limit = None
+
+        rc, out, err, timed_out, seconds = _run_with_limits(
+            cmd,
+            input_text,
+            folder,
+            time_limit=time_limit,
+            memory_mb=mem_limit,
+            output_mb=output_mb,
+        )
+        return RunResult(classify(rc, err, timed_out), out, err[-4000:], rc, seconds)
 
 
 def run_python(code: str, stdin: str = "", time_limit: float = 2.0, memory_mb: int = 256,
@@ -273,5 +344,19 @@ def verify_repair(original: str, repaired: str, flagged_lines: list[int],
     fixed a logic bug too, the tutor would test a different program from the student's.
     """
     # OPTIONAL (Task 1, no marks): the line below is a stand-in so the tutor still runs.
-    # Replace it with your own code if you want to go further.
-    return False, "verify_repair is optional and not written yet, so a syntax repair is never trusted"
+    # original = original.splitlines()
+    # repaired = repaired.splitlines()
+
+    if changed_lines(original,repaired) != set(flagged_lines):
+        Unnecessary = changed_lines(original,repaired) - set(flagged_lines)
+        return (False, f"Changed line {Unnecessary}, which was not flagged")
+
+    else:
+        errors = check_syntax(repaired)
+        if errors == []:
+            return (True, "ok")
+        else:
+            return (False, f"Does not compile:, error on line {errors[0]} ")
+
+
+    
