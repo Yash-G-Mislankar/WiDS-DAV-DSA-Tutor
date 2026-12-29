@@ -162,9 +162,21 @@ def measure(code: str, language: str, gen, sizes: list[int], time_limit: float =
       4. Otherwise add (n, fastest) to points.
     Return (points, None) if every size finished.
     """
-    # TODO (Task 4)
-    raise NotImplementedError("Task 4: measure")
+    rng = random.Random(seed)
+    points: list[tuple[int, float]] = []
+    Best_time = []
+    
+    for n in sizes:
+        text = gen.format_input(gen.generate(rng, n))
+        times = []
+        for _ in range(repeats):
+            verdict, seconds = timed_run(code, language, text, time_limit)
+            if verdict != "OK":
+                return (points, n)
+            times.append(seconds)
+        points.append((n, min(times)))
 
+    return (points, None)
 
 # ----------------------------------------------------------------------------
 # You write: loglog_slope
@@ -181,7 +193,14 @@ def loglog_slope(points: list[tuple[int, float]]) -> float | None:
     Return a plain float (float(...)), not a numpy number.
     """
     # TODO (Task 4)
-    raise NotImplementedError("Task 4: loglog_slope")
+    kept = [(n, t) for n, t in points if t >= MIN_SECONDS]
+    if len(kept) < 2:
+        return None
+
+    ns = [n for n, _ in kept]
+    ts = [t for _, t in kept]
+    slope = np.polyfit(np.log(ns), np.log(ts), 1)[0]
+    return float(slope)
 
 
 # ----------------------------------------------------------------------------
@@ -229,8 +248,33 @@ def check_speed(code: str, language: str, problem, claim: str | None = None,
     "too slow" or "fast enough" when the answer is clear even with that noise.
     """
     # TODO (Task 4)
-    raise NotImplementedError("Task 4: check_speed")
+    if sizes is None:
+        sizes = size_plan(problem.max_n) 
+    points, stopped_at = measure(code, language, problem.gen, sizes, time_limit=2 * problem.time_limit)
+    slope = loglog_slope(points)
+    growth = growth_from_slope(slope)
+    if problem.growth:
+        needed = problem.growth 
+    else:
+        needed = needed_growth(problem.max_n)
+    predicted = predict_seconds(points, slope, problem.max_n)
+    limit = problem.time_limit
+    if claim:
+        claim = normalize_claim(claim)
+    else:
+        claim = None
+    if stopped_at is not None:
+        verdict = "too slow"
+    else: 
+        if predicted is not None and predicted > 2 * limit:
+            verdict = "too slow"
+        else:
+            if predicted is not None and predicted <= limit / 2:
+                verdict = "fast enough" 
+            else:
+                verdict = "not sure"
 
+    return {"points": points, "stopped_at": stopped_at, "slope":slope, "growth":growth, "needed":needed, "predicted":predicted, "limit": limit, "claim":claim , "verdict": verdict}
 
 def describe_speed(result: dict, max_n: int, claim_text: str | None = None) -> str:
     """The evidence in one or two plain sentences, for the agent (Task 5). Given."""
