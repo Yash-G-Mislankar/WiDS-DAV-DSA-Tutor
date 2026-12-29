@@ -28,7 +28,7 @@ def get_client():
             base_url=config.LLM_BASE_URL,
             api_key=config.LLM_API_KEY or "ollama",
             max_retries=0,
-            timeout=30.0,
+            timeout=90.0,
         )
     return _client
 
@@ -53,6 +53,7 @@ def chat(messages: list[dict], model: str | None = None, temperature: float = 0.
                 messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                extra_body={"reasoning_effort": "none"},
             )
             elapsed = time.perf_counter() - start
 
