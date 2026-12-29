@@ -145,7 +145,24 @@ def check_logic(entry: dict, problem: Problem) -> list[str]:
     5. Otherwise [] (a wrong answer, a crash or a timeout all show the bug).
     """
     # TODO (Task 2)
-    raise NotImplementedError("Task 2: check_logic")
+    expected = reference_output(problem, entry["failing_input"])
+    if expected is None:
+        return ["failing_input does not follow the problem's input rules"]
+
+    r = run_code(
+        entry["code"],
+        entry["language"],
+        entry["failing_input"],
+        time_limit=TIME_LIMIT,
+    )
+
+    if r.verdict == "CE":
+        return ["the code does not compile (use kind syntax_and_logic)"]
+
+    if r.verdict == "OK" and outputs_match(r.stdout, expected):
+        return ["the code gives the right answer on failing_input, so it does not show the bug"]
+
+    return []
 
 
 def check_syntax_and_logic(entry: dict, problem: Problem) -> list[str]:
@@ -161,7 +178,17 @@ def check_syntax_and_logic(entry: dict, problem: Problem) -> list[str]:
     """
     # OPTIONAL (Task 2, no marks): the line below is a stand-in so the tutor still runs.
     # Replace it with your own code if you want to go further.
-    return ["not checked: check_syntax_and_logic is optional and not written yet"]
+    syntax_issue = check_syntax(entry["code"], entry["language"])
+    if syntax_issue == []:
+        return ["the code compiles, so it has no syntax problem (use kind logic)"]
+
+    ok, reason = verify_repair(entry["code"], entry["repaired_code"], entry["syntax_lines"],
+                                  entry["language"])
+    if not ok:
+        return [f"the repaired copy is not a fair repair: {reason}"]
+
+    repaired_entry = {**entry, "code": entry["repaired_code"]}
+    return check_logic(repaired_entry, problem)
 
 
 def check_slow(entry: dict, problem: Problem) -> list[str]:
@@ -191,8 +218,21 @@ def check_correct(entry: dict, problem: Problem) -> list[str]:
     -> [f"the code is wrong on this input:\\n{text}"]   (the input helps the author fix it)
     Otherwise [].
     """
-    # TODO (Task 2)
-    raise NotImplementedError("Task 2: check_correct")
+    inputs = [s["input"] for s in problem.samples] + random_inputs(problem, RANDOM_TESTS)
+
+    for text in inputs:
+        expected = reference_output(problem, text)
+        r = run_code(
+            entry["code"],
+            entry["language"],
+            text,
+            time_limit=TIME_LIMIT,
+        )
+        if r.verdict != "OK" or not outputs_match(r.stdout, expected):
+            return [f"the code is wrong on this input:\n{text}"]
+
+    return []
+
 
 
 # ----------------------------------------------------------------------------
