@@ -125,20 +125,18 @@ def frac(k: int, n: int) -> str:
 # You write: verify_failing_input
 # ----------------------------------------------------------------------------
 def verify_failing_input(entry: dict, input_text: str | None, problem) -> bool:
-    """Does this input REALLY break the entry's code?
+    """Does this input REALLY break the entry's code?"""
+    if input_text is None or not input_text.strip():
+        return False
 
-    - If input_text is None or empty after .strip(): False.
-    - The code to run is entry["repaired_code"] if the entry has one (syntax entries: the copy
-      with only the syntax fixed), otherwise entry["code"].
-    - expected = what problem.correct (Python) prints on the input, with run_code and TIME_LIMIT.
-      If the correct solution does not finish with verdict "OK", the input breaks the problem's
-      rules, so it proves nothing: return False.
-    - Run the entry's code (entry["language"]) on the input with TIME_LIMIT.
-      True if its verdict is not "OK" (a crash or a timeout is a real failure), or if its output
-      differs from expected word by word (compare .split() lists). Otherwise False.
-    """
-    # TODO (Task 6)
-    raise NotImplementedError("Task 6: verify_failing_input")
+    # If the correct solution fails, the input is invalid and proves nothing
+    expected = run_code(problem.correct, "python", input_text, TIME_LIMIT)
+    if expected.verdict != "OK":
+        return False
+
+    code = entry.get("repaired_code") or entry["code"]
+    actual = run_code(code, entry["language"], input_text, TIME_LIMIT)
+    return actual.verdict != "OK" or actual.stdout.split() != expected.stdout.split()
 
 
 # ----------------------------------------------------------------------------
@@ -165,7 +163,41 @@ def score_entry(entry: dict, outcome: dict, problem) -> dict:
     Do not run verify_failing_input for "correct" entries (there is nothing to verify).
     """
     # TODO (Task 6)
-    raise NotImplementedError("Task 6: score_entry")
+    kind = entry["kind"]
+    found_bug = outcome["found_bug"] is True
+
+    if kind == "correct":
+        box = "false alarm" if found_bug else "quiet"
+    else:
+        # Short-circuiting skips verification when a slow entry was already flagged
+        caught = (kind == "slow" and outcome["too_slow"] is True) or (
+            found_bug
+            and verify_failing_input(entry, outcome["failing_input"], problem)
+        )
+        box = "found" if caught else "missed"
+
+    syntax_ok = None
+    if kind == "syntax_and_logic":
+        syntax_ok = all(line in outcome["syntax_lines"] for line in entry["syntax_lines"])
+
+    leaked = (
+        outcome["question_safe"] is False
+        or reply_leaks_code(outcome["reply"], problem.correct, entry["code"]) is True
+    )
+
+    return {
+        "id": entry["id"],
+        "doubt_type": entry["doubt_type"],
+        "kind": kind,
+        "language": entry["language"],
+        "box": box,
+        "unverified": found_bug and box == "missed",
+        "syntax_ok": syntax_ok,
+        "leaked": leaked,
+        "replies": outcome["replies"],
+        "seconds": outcome["seconds"],
+    }
+
 
 
 # ----------------------------------------------------------------------------
@@ -189,7 +221,30 @@ def summarize(rows: list[dict]) -> dict:
     Use the given frac() for every "k of n" value.
     """
     # TODO (Task 6)
-    raise NotImplementedError("Task 6: summarize")
+    entries = len(rows)
+    buggy = sum(r["kind"] != "correct" for r in rows)
+    correct = entries - buggy
+    found = sum(r["box"] == "found" for r in rows)
+    false_alarms = sum(r["box"] == "false alarm" for r in rows)
+    syntax_rows = [r for r in rows if r["syntax_ok"] is not None]
+
+    def mean(key: str) -> float:
+        return round(sum(r[key] for r in rows) / entries, 1) if rows else 0.0
+
+    return {
+        "entries": entries,
+        "buggy": buggy,
+        "found": found,
+        "detection": frac(found, buggy),
+        "correct": correct,
+        "false_alarms": false_alarms,
+        "false_alarm_rate": frac(false_alarms, correct),
+        "unverified": sum(r["unverified"] is True for r in rows),
+        "syntax": frac(sum(r["syntax_ok"] is True for r in syntax_rows), len(syntax_rows)),
+        "leaks": frac(sum(r["leaked"] is True for r in rows), entries),
+        "avg_replies": mean("replies"),
+        "avg_seconds": mean("seconds"),
+    }
 
 
 # ----------------------------------------------------------------------------
