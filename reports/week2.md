@@ -1,19 +1,20 @@
 ## Task 1: The Sandbox
 
 ### 1. What I tried first
-I started by going through the given parts of `tutor/tools/sandbox.py` and then implemented check_syntax() , classify(), and run_code() . For `check_syntax()`, I used Python's built-in `compile()` and ran `g++ -std=c++17 -fsyntax-only` with a regex to extract `<stdin>` error lines for C++. I also attempted the optional verify_repair() function, first starting to split original and repaired with `.splitlines()` before switching to the given changed_lines() helper.
+I started by going through the given parts of tutor/tools/sandbox.py (GUARD, CPP_FLAGS, compile_cpp(), and _run_with_limits()) and then implemented check_syntax(), classify(), and run_code() one by one. For check_syntax(), I used Python's built-in compile() and ran g++ -std=c++17 -fsyntax-only with a regex to extract stdin error lines for C++. I also attempted the optional verify_repair() function, first starting to split original and repaired with splitlines() before switching to the given changed_lines() helper.
 
 ### 2. What went wrong or confused me
 A few things tripped me up on my first runs:
-- Running `pytest tests/week2/test_task1_sandbox.py` and `scripts/run_code.py` failed across five tests with `subprocess.SubprocessError` inside `preexec_fn`. When I tested `resource.setrlimit(resource.RLIMIT_AS, ...)` on its own, it threw `ValueError: current limit exceeds maximum limit`, which was confusing since `_limit_resources` was already given and I wasn't sure if raising the memory limit would fix it or affect VS Code.
-- In `classify()`, mapping negative return codes to POSIX signals (`SIGXFSZ`, `SIGXCPU`, `SIGKILL`) and handling them safely across platforms took a bit of checking.
-- Understanding why `run_code()` has to pass `memory_mb=None` for C++ (because AddressSanitizer reserves a huge amount of virtual memory even if it doesn't use it) wasn't obvious at first.
+- Running pytest tests/week2/test_task1_sandbox.py and scripts/run_code.py failed across five tests with subprocess.SubprocessError inside preexec_fn. When I tested resource.setrlimit() with resource.RLIMIT_AS on its own, it threw ValueError: current limit exceeds maximum limit, which was confusing since _limit_resources() was already given and I wasn't sure if raising the memory limit would fix it or affect VS Code.
+- In classify(), mapping negative return codes to POSIX signals (SIGXFSZ, SIGXCPU, SIGKILL) and handling them safely across platforms took a bit of checking.
+- Understanding why run_code() has to pass memory_mb=None for C++ (because AddressSanitizer reserves a huge amount of virtual memory even if it doesn't use it) wasn't obvious at first.
 
 ### 3. What I did about it
-I used AI to debug the preexec_fn crash and understand why macOS rejects `RLIMIT_AS` with `ValueError`. Wrapping `resource.setrlimit(resource.RLIMIT_AS, (mem, mem))` inside a `try / except (ValueError, OSError): pass` block resolved the SubprocessError failures cleanly. For classify(), I used `getattr(signal, ..., None)` for `SIGXFSZ` and `SIGXCPU`, and in run_code() I wrote main.py and guard.py into a TemporaryDirectory using isolated mode (`-I`) for Python while passing `mem_limit = None` for C++.
+I used AI to debug the preexec_fn crash and understand why macOS rejects RLIMIT_AS with ValueError. Wrapping resource.setrlimit() inside a try / except (ValueError, OSError): pass block resolved the SubprocessError failures cleanly. For classify(), I used getattr() on signal for SIGXFSZ and SIGXCPU, and in run_code() I wrote main.py and guard.py into a temporary directory using isolated mode (-I) for Python while passing mem_limit = None for C++. Once those pieces were in place, the sandbox tests passed.
 
 ### 4. One thing I understand now
-I understand how a judge runs untrusted student code safely and turns exit codes, signals, and stderr output into verdicts (`OK`, `CE`, `TLE`, `RE`, `MLE`, `OLE`). Putting together audit hooks, process groups , resource caps, and C++ sanitizers (`-fsanitize=address,undefined` and `-D_GLIBCXX_DEBUG`) showed me how silent C++ bugs like overflow or out-of-bounds indexing can be converted into clear crashes—and why `verify_repair()` has to be strict so a syntax fix doesn't quietly change the program's logic.
+I understand how a judge runs untrusted student code safely and turns exit codes, signals, and stderr output into verdicts (OK, CE, TLE, RE, MLE, OLE). Putting together audit hooks (GUARD), process groups (os.setsid() and os.killpg()), resource caps, and C++ sanitizers (-fsanitize=address,undefined and -D_GLIBCXX_DEBUG) showed me how silent C++ bugs like overflow or out-of-bounds indexing can be converted into clear crashes, and why verify_repair() has to be strict so a syntax fix doesn't quietly change the program's logic.
+
 
 ## Task 2: The Bug Set
 
@@ -30,23 +31,6 @@ I used AI to walk through the bugs in my trial code and understand why each chec
 
 ### 4. One thing I understand now
 I understand why we build and validate the bug set before building the tutor tools, and why including a suspicious-looking `correct` entry matters. Without correct entries, a tutor that calls every submission buggy would still look like it scored 100%, so you need both to measure false alarms properly. Writing the bugs by hand also made it obvious how easily code can pass every sample test while breaking on a tiny edge case or a 32-bit integer overflow.
-
-## Task 1: The Sandbox
-
-### 1. What I tried first
-I started by going through the given parts of tutor/tools/sandbox.py (GUARD, CPP_FLAGS, compile_cpp(), and _run_with_limits()) and then implemented check_syntax(), classify(), and run_code() one by one. For check_syntax(), I used Python's built-in compile() and ran g++ -std=c++17 -fsyntax-only with a regex to extract stdin error lines for C++. I also attempted the optional verify_repair() function, first starting to split original and repaired with splitlines() before switching to the given changed_lines() helper.
-
-### 2. What went wrong or confused me
-A few things tripped me up on my first runs:
-- Running pytest tests/week2/test_task1_sandbox.py and scripts/run_code.py failed across five tests with subprocess.SubprocessError inside preexec_fn. When I tested resource.setrlimit() with resource.RLIMIT_AS on its own, it threw ValueError: current limit exceeds maximum limit, which was confusing since _limit_resources() was already given and I wasn't sure if raising the memory limit would fix it or affect VS Code.
-- In classify(), mapping negative return codes to POSIX signals (SIGXFSZ, SIGXCPU, SIGKILL) and handling them safely across platforms took a bit of checking.
-- Understanding why run_code() has to pass memory_mb=None for C++ (because AddressSanitizer reserves a huge amount of virtual memory even if it doesn't use it) wasn't obvious at first.
-
-### 3. What I did about it
-I used AI to debug the preexec_fn crash and understand why macOS rejects RLIMIT_AS with ValueError. Wrapping resource.setrlimit() inside a try / except (ValueError, OSError): pass block resolved the SubprocessError failures cleanly. For classify(), I used getattr() on signal for SIGXFSZ and SIGXCPU, and in run_code() I wrote main.py and guard.py into a temporary directory using isolated mode (-I) for Python while passing mem_limit = None for C++. Once those pieces were in place, the sandbox tests passed.
-
-### 4. One thing I understand now
-I understand how a judge runs untrusted student code safely and turns exit codes, signals, and stderr output into verdicts (OK, CE, TLE, RE, MLE, OLE). Putting together audit hooks (GUARD), process groups (os.setsid() and os.killpg()), resource caps, and C++ sanitizers (-fsanitize=address,undefined and -D_GLIBCXX_DEBUG) showed me how silent C++ bugs like overflow or out-of-bounds indexing can be converted into clear crashes, and why verify_repair() has to be strict so a syntax fix doesn't quietly change the program's logic.
 
 
 ## Task 3: The Stress Tester
@@ -82,3 +66,41 @@ I used AI to clarify what n represents across different problems and to fix the 
 
 ### 4. One thing I understand now
 I understand how to estimate time complexity empirically instead of guessing from code alone. Taking the minimum of multiple repeats filters out OS and laptop noise, dropping runs under 0.1 seconds keeps Python's startup overhead from flattening the log-log slope, and leaving a "not sure" margin (plus merging O(n) and O(n log n) into one bucket) avoids giving students false TLE warnings.
+
+## Task 5: The Agent
+
+### 1. What I tried first
+I read building_the_tutors_brain.md to see how the ReAct loop connects the LLM to the tools from Tasks 1 to 4, and then implemented parse_action(), run_agent(), and compose_reply() in tutor/agent.py. In parse_action(), I sliced the model's reply from the first { to the last } and parsed it with json.loads(). In run_agent(), I set up the 6-step loop with a retry counter and the fallback plan. In compose_reply(), I tried handling ctx.logic_testable and checking evidence to build the final reply string.
+
+### 2. What went wrong or confused me
+A few things tripped me up both in the code and when running it with Ollama:
+- In compose_reply(), I returned early inside the first if/else block, which skipped the syntax fixes and reading notes at the end. I also wrote if False in evidence instead of checking r.failed is True on the ToolResult objects, forgot to include failed[0].summary, and used double backslashes (\\n) instead of real newlines.
+- Even after all 17 tests in test_task5_agent.py passed, running scripts/agent.py gave Connection refused because Ollama was not running yet.
+- Once I started ollama serve, the model (qwen3.5:4b) returned blank replies on mentors-01 and hit APITimeoutError on mentors-14 because its thinking mode was burning all 600 max_tokens on hidden reasoning and crossing the 30-second timeout in tutor/llm.py.
+- Even after fixing that, on mentors-14 the model got stuck calling run_samples over and over with made-up test_cases arguments until it hit the 6-step limit.
+
+### 3. What I did about it
+I used AI to fix the early returns and ToolResult checks in compose_reply() and to walk through how parse_action(), run_agent(), and compose_reply() fit together. Once pytest passed, I started ollama serve in a separate terminal, raised timeout to 90.0 in tutor/llm.py, and added extra_body={"reasoning_effort": "none"} to turn off hidden thinking tokens for qwen3.5:4b. After that, both mentors-01  and mentors-14 ran end-to-end without timing out.
+
+### 4. One thing I understand now
+I understand why a small local model needs strict guardrails around it instead of being trusted to reply directly. Watching the live runs made every guardrail obvious: on mentors-01 the leak check caught the model's question (which had code backticks) and swapped in a safe template question, and on mentors-14 the 6-step cap and fallback stopped the model from looping forever on run_samples and still produced an honest "I could not find a problem" reply.
+
+## Task 6: Measuring the Tutor
+
+### 1. What I tried first
+I started on `verify_failing_input()` in `tutor/eval/bug_metrics.py` by trying to return False early for an empty input. I then used AI to write verify_failing_input(), score_entry(), and summarize().
+
+### 2. What went wrong or confused me
+A few things tripped me up on my first runs:
+- My first check, input_text.strip() is None, could never be true because `.strip()` always returns a string, and it would crash if input_text was `None`.
+- After adding the code, 9 of the 15 tests failed with `NameError` because the `_run()` helper was missing from my file.
+- I then had calls to `run_code()` that unpacked the result into two variables, which gave `TypeError: cannot unpack non-iterable RunResult object`. This was the reverse of my Task 4 mistake, where I treated a tuple as a `RunResult`.
+- Copying the eval command along with its `#` comment gave `zsh: number expected`.
+
+### 3. What I did about it
+I used AI to go through the tracebacks. The fix was to store each `run_code()` result in one variable and read `.verdict` and `.stdout` from it, after which all 15 tests passed. I then ran `scripts/eval_bugs.py --mode tools` without the comment. On 19 entries, the tutor found 10 of 16 bugs (62%), raised 0 false alarms on 3 correct entries, named the syntax lines correctly in 2 of 2, and leaked no answers. It averaged about 8 seconds per entry.
+
+The six misses included two of my own entries, both `syntax_and_logic` entries, and one `slow` entry. 
+
+### 4. One thing I understand now
+I understand why a tutor's claim isn't enough, and why its failing input has to be run against both the student's code and the correct solution. I also see that "no false alarms" doesn't make the tutor reliable, since it still missed 6 of 16 bugs. Naming the broken syntax line is also different from finding the logic bug: it got both syntax lines right but missed both logic bugs behind them.
